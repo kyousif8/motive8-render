@@ -1,34 +1,44 @@
 name: scheduler
-# Free replacement for the Make.com 15-minute scheduler (Make's free plan pauses itself when its
-# 512 MB transfer cap is hit). Each run renders the next job in jobs/ whose video is not yet in the
-# "renders" release. Safe to run alongside nothing else: it skips while a render is queued/running.
+# Free replacement for the Make.com scheduler (Make's free plan pauses itself when its 512 MB
+# transfer cap is hit). Renders the next job from jobs/ whenever the TikTok Buffer queue has room,
+# and chains itself: every successful render triggers the next check, so the queue refills fast.
+# The hourly cron only restarts the chain if it ever stops.
 on:
   schedule:
-    - cron: "5 1,9,13,17,21 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: [motive8]
+    types: [completed]
 permissions:
   contents: read
   actions: write
 concurrency: scheduler
 jobs:
   pick:
+    # A chained check only follows a render that succeeded, so a failing job can never loop.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Dispatch the next job
+      - name: Dispatch the next job if the queue has room
         env:
           GH_TOKEN: ${{ github.token }}
           R: ${{ github.repository }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
         run: |
           busy=$(gh api "repos/$R/actions/workflows/motive8.yml/runs?per_page=30" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
-          if [ "$busy" -gt 0 ]; then echo "A render is already queued or running; skipping this slot."; exit 0; fi
-          for f in $(ls jobs/m8-*.txt | sort -V); do
-            name=$(basename "$f" .txt)
-            code=$(curl -s -o /dev/null -w '%{http_code}' -L --head "https://github.com/$R/releases/download/renders/$name.mp4")
-            if [ "$code" = "200" ]; then continue; fi
+          if [ "$busy" -gt 0 ]; then echo "A render is already queued or running; skipping."; exit 0; fi
+          out=$(python3 sched_room.py); echo "$out"
+          room=$(echo "$out" | sed -n 's/^ROOM \([0-9]*\).*/\1/p' | tail -1)
+          if [ "${room:-0}" -lt 1 ]; then echo "Queue is full enough; nothing to render now."; exit 0; fi
+          if [ -f jobs/order.txt ]; then list=$(grep -E '^m8-[0-9]+$' jobs/order.txt); else list=$(ls jobs/m8-*.txt | xargs -n1 basename | sed 's/\.txt$//' | sort -V); fi
+          for name in $list; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -L -r 0-0 "https://github.com/$R/releases/download/renders/$name.mp4")
+            if [ "$code" = "200" ] || [ "$code" = "206" ]; then continue; fi
             echo "Next job: $name (release check returned $code)"
-            gh api -X POST "repos/$R/actions/workflows/motive8.yml/dispatches" -f ref=main -f "inputs[job]=$(cat "$f")"
+            gh api -X POST "repos/$R/actions/workflows/motive8.yml/dispatches" -f ref=main -f "inputs[job]=$(cat "jobs/$name.txt")"
             echo "::notice::Dispatched $name"
             exit 0
           done
