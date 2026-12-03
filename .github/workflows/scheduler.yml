@@ -38,16 +38,14 @@ jobs:
           if [ "$busy" -gt 0 ]; then echo "A render is already queued or running; skipping."; exit 0; fi
           exists() { c=$(curl -s -o /dev/null -w '%{http_code}' -L -r 0-0 "https://github.com/$R/releases/download/renders/$1.mp4"); [ "$c" = "200" ] || [ "$c" = "206" ]; }
           dispatch() { echo "Next job: $1"; gh api -X POST "repos/$R/actions/workflows/motive8.yml/dispatches" -f ref=main -f "inputs[job]=$(cat "jobs/$1.txt")"; echo "::notice::Dispatched $1"; exit 0; }
-          # 1) YouTube stories first (the daily YouTube Short depends on them); no TikTok room needed.
+          # 1) YouTube stories first (the daily YouTube Short depends on them).
           for name in $(ls jobs/yt-*.txt 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.txt$//' | sort -V); do
             exists "$name" || dispatch "$name"
           done
-          # 2) Regular topics, only while the TikTok queue has room.
-          out=$(GITHUB_REPOSITORY=$R python3 sched_room.py); echo "$out"
-          room=$(echo "$out" | sed -n 's/^ROOM \([0-9]*\).*/\1/p' | tail -1)
-          if [ "${room:-0}" -lt 1 ]; then echo "Queue is full enough; nothing to render now."; exit 0; fi
-          if [ -f jobs/order.txt ]; then list=$(grep -E '^m8-[0-9]+$' jobs/order.txt); else list=$(ls jobs/m8-*.txt | xargs -n1 basename | sed 's/\.txt$//' | sort -V); fi
-          for name in $list; do
+          # 2) Trend-topic videos (tr-1..), which sort to the front of the TikTok waiting line.
+          for name in $(ls jobs/tr-*.txt 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.txt$//' | sort -V); do
             exists "$name" || dispatch "$name"
           done
+          echo "Nothing left to render here; Make handles regular topics once it resets."
+          exit 0
           echo "::warning::No unrendered jobs left in jobs/. Add more."
