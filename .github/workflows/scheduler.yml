@@ -11,18 +11,24 @@ on:
     workflows: [motive8]
     types: [completed]
 permissions:
-  contents: read
+  contents: write
   actions: write
 concurrency: scheduler
 jobs:
   pick:
-    # A chained check only follows a render that succeeded, so a failing job can never loop.
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Refill the TikTok queue from the waiting line
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+        run: python3 sched_drain.py
       - name: Dispatch the next job if the queue has room
+        # A chained check only follows a render that succeeded, so a failing job can never loop.
+        if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           R: ${{ github.repository }}
@@ -30,7 +36,7 @@ jobs:
         run: |
           busy=$(gh api "repos/$R/actions/workflows/motive8.yml/runs?per_page=30" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
           if [ "$busy" -gt 0 ]; then echo "A render is already queued or running; skipping."; exit 0; fi
-          out=$(python3 sched_room.py); echo "$out"
+          out=$(GITHUB_REPOSITORY=$R python3 sched_room.py); echo "$out"
           room=$(echo "$out" | sed -n 's/^ROOM \([0-9]*\).*/\1/p' | tail -1)
           if [ "${room:-0}" -lt 1 ]; then echo "Queue is full enough; nothing to render now."; exit 0; fi
           if [ -f jobs/order.txt ]; then list=$(grep -E '^m8-[0-9]+$' jobs/order.txt); else list=$(ls jobs/m8-*.txt | xargs -n1 basename | sed 's/\.txt$//' | sort -V); fi
