@@ -127,3 +127,12 @@ jobs:
           echo "::notice::Render failed on attempt 1; starting attempt 2 automatically."
           gh api -X POST "repos/${{ github.repository }}/actions/workflows/motive8.yml/dispatches" \
             -f ref="${{ github.ref_name }}" -f "inputs[job]=$JOB" -f "inputs[attempt]=2"
+      - name: Chain, ask the scheduler for the next job
+        # workflow_run cannot fire for runs started by the built-in token, but workflow_dispatch can.
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/scheduler.yml/dispatches" \
+            -f ref="${{ github.ref_name }}" -f "inputs[after_run]=${{ github.run_id }}"

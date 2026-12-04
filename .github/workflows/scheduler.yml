@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      after_run:
+        description: "Run id of a render that is just finishing (ignored by the busy check)"
+        required: false
+        default: ""
   workflow_run:
     workflows: [motive8]
     types: [completed]
@@ -32,9 +37,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           R: ${{ github.repository }}
+          AFTER: ${{ github.event.inputs.after_run }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
         run: |
-          busy=$(gh api "repos/$R/actions/workflows/motive8.yml/runs?per_page=30" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          busy=$(gh api "repos/$R/actions/workflows/motive8.yml/runs?per_page=30" --jq "[.workflow_runs[] | select(.status != \"completed\" and ((.id|tostring) != \"$AFTER\"))] | length")
           if [ "$busy" -gt 0 ]; then echo "A render is already queued or running; skipping."; exit 0; fi
           exists() { c=$(curl -s -o /dev/null -w '%{http_code}' -L -r 0-0 "https://github.com/$R/releases/download/renders/$1.mp4"); [ "$c" = "200" ] || [ "$c" = "206" ]; }
           dispatch() { echo "Next job: $1"; gh api -X POST "repos/$R/actions/workflows/motive8.yml/dispatches" -f ref=main -f "inputs[job]=$(cat "jobs/$1.txt")"; echo "::notice::Dispatched $1"; exit 0; }
