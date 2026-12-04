@@ -60,7 +60,8 @@ def save_to_backlog(out_name, caption):
 
 def backlog_items():
     assets = json.loads(gh("release", "view", BACKLOG, "--json", "assets").stdout)["assets"]
-    names = sorted((a["name"] for a in assets if a["name"].endswith(".json")), key=num)
+    # yt-N items are YouTube-only stories (published through Buffer's YouTube channel), never TikTok posts.
+    names = sorted((a["name"] for a in assets if a["name"].endswith(".json") and not a["name"].startswith("yt-")), key=num)
     items = []
     for n in names:
         req = urllib.request.Request(BACKLOG_URL + n, headers={"User-Agent": "Mozilla/5.0"})
@@ -115,7 +116,9 @@ def main(path):
         print("No BUFFER_API_KEY secret; skipping TikTok queue.")
         return
     p = open(path, encoding="utf-8").read().strip().split("~")
-    if len(p) >= 17 and p[16]:
+    if os.path.basename(p[14]).startswith("yt-"):
+        print("YouTube story; not added to the TikTok waiting line.")
+    elif len(p) >= 17 and p[16]:
         save_to_backlog(p[14], tiktok_caption(base64.b64decode(p[16]).decode("utf-8")))
     else:
         print("Job has no caption field; nothing new to add.")
