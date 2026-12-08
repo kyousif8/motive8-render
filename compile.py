@@ -3,8 +3,8 @@
 Picks the story videos saved in the last 7 days (sidecars in the "stories" release), or a manifest
 passed in by hand, turns each vertical story into a 16:9 720p clip (sharp video centred on a
 blurred copy of itself), joins them with a short end card, writes YouTube chapters, publishes the
-file to the "compilations" release and sends it to the Make webhook (MAKE_WEBHOOK_URL), which uploads
-it to YouTube. Falls back to queuing through Buffer if no webhook secret is set.
+file to the "compilations" release and posts it to YouTube through Buffer (no Make involved: Make's free
+plan has only 512 MB of transfer a month). Set USE_MAKE_FOR_YOUTUBE=1 to send it to the Make webhook instead.
 """
 import datetime as dt, json, os, subprocess, sys, urllib.error, urllib.request
 
@@ -157,7 +157,9 @@ def main():
     print(title); print(desc)
     open(f"out/{name}.txt", "w", encoding="utf-8").write(title + "\n\n" + desc)
 
-    hook = os.environ.get("MAKE_WEBHOOK_URL", "").strip()
+    # Default: publish through Buffer's YouTube channel. Make's free plan only has 512 MB of transfer a month and one
+    # compilation (46-205 MB) moving through Make was what exhausted it, so Make is used only if explicitly forced.
+    hook = os.environ.get("MAKE_WEBHOOK_URL", "").strip() if os.environ.get("USE_MAKE_FOR_YOUTUBE") == "1" else ""
     if post and hook:
         # Make downloads the file from the release and uploads it to YouTube itself (full length, own title).
         payload = {"video_url": COMPS + name, "title": title[:100], "description": desc[:4900]}
@@ -177,9 +179,9 @@ def main():
         return
     m = """mutation($input: CreatePostInput!) { createPost(input: $input) {
       __typename ... on PostActionSuccess { post { id dueAt } } ... on MutationError { message } } }"""
-    inp = {"channelId": YOUTUBE, "mode": "addToQueue", "schedulingType": "automatic", "text": desc,
+    inp = {"channelId": YOUTUBE, "mode": "shareNow", "schedulingType": "automatic", "text": desc,
            "assets": [{"video": {"url": COMPS + name, "metadata": {"title": title}}}],
-           "metadata": {"youtube": {"title": title[:100], "categoryId": "22", "privacy": "public",
+           "metadata": {"youtube": {"type": "regularVideo", "title": title[:100], "categoryId": "22", "privacy": "public",
                                     "madeForKids": False, "notifySubscribers": True}}}
     res = gql(key, m, {"input": inp})
     print("Buffer response:", json.dumps(res)[:800])
