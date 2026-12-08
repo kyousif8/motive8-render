@@ -228,10 +228,14 @@ def text_pass(filters):
     Attempt 1: as written. Attempt 2: re-encode the visual track first (fixes odd concat-copy output).
     Attempt 3: simpler drawtext options (no text_align / box / shadow). Every failure prints ffmpeg's real error."""
     def run(src, script):
-        cmd = ["ffmpeg", "-y", "-v", "error", "-i", src, "-filter_script:v", script,
-               "-c:v", "libx264", "-preset", "medium", "-crf", "27", "-maxrate", "1100k", "-bufsize", "2200k",
-               "-pix_fmt", "yuv420p", "work/texted.mp4"]
-        p = subprocess.run(cmd, capture_output=True, text=True)
+        # ffmpeg 9 removed -filter_script:v (replacement: -/filter:v); older builds only know the old name.
+        for opt in ("-filter_script:v", "-/filter:v"):
+            cmd = ["ffmpeg", "-y", "-v", "error", "-i", src, opt, script,
+                   "-c:v", "libx264", "-preset", "medium", "-crf", "27", "-maxrate", "1100k", "-bufsize", "2200k",
+                   "-pix_fmt", "yuv420p", "work/texted.mp4"]
+            p = subprocess.run(cmd, capture_output=True, text=True)
+            if p.returncode == 0 or "Unrecognized option" not in (p.stderr or ""):
+                break
         if p.returncode != 0:
             print("text pass failed (exit %d) on %s with %s\n%s" % (p.returncode, src, script, (p.stderr or "")[-1500:]))
             v = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.splitlines()[:1]
