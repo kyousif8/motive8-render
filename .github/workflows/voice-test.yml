@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir -p fonts
           [ -s fonts/Poppins-Bold.ttf ] || curl -fsSL --retry 5 --retry-delay 3 -o fonts/Poppins-Bold.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf
-          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
           pip install -q "kokoro>=0.9" soundfile
       - name: Write job file
         env:
