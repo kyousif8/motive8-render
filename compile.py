@@ -185,6 +185,13 @@ def main():
                                     "madeForKids": False, "notifySubscribers": True}}}
     res = gql(key, m, {"input": inp})
     print("Buffer response:", json.dumps(res)[:800])
+    # YouTube allows only 1 Buffer post a day. If today is taken, try the next free day (same clock time) for a week.
+    day = 1
+    while res.get("data", {}).get("createPost", {}).get("__typename") == "LimitReachedError" and day <= 7:
+        due = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=day)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        res = gql(key, m, {"input": dict(inp, mode="customScheduled", dueAt=due)})
+        print(f"Buffer retry for {due}:", json.dumps(res)[:400])
+        day += 1
     if "errors" in res or res.get("data", {}).get("createPost", {}).get("__typename") != "PostActionSuccess":
         sys.exit("Buffer did not accept the compilation post.")
 
