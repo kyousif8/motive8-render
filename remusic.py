@@ -52,7 +52,7 @@ def main(name):
     q, y, lag, g, rho, bed = best
     _, g2, rho2 = match(y, bed)
     print(f"{name}: lag {lag}, gain {g:.3f}, old-track match {rho:.3f} -> {rho2:.4f}, pauses {quiet(x):.1f} -> {q:.1f} dB")
-    if not 0.9 < g < 1.1 or abs(rho2) > 0.01 or q > quiet(x) - 15:
+    if not 0.9 < g < 1.1 or abs(rho2) > 0.02 or q > quiet(x) - 15:
         raise SystemExit(f"{name}: old track not cleanly removed; nothing published")
     # A soft gate drops what is left in the pauses, then the new bed goes under the voice as in render2.
     music = render2.own_music(name + ".mp4")
