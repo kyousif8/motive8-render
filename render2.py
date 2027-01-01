@@ -8,7 +8,7 @@ Input: job.json with
   out_name      output file name, e.g. "Comfort is the enemy of growth.mp4"
 Output: out/<out_name>, 1080x1920, 30fps, H.264 + AAC.
 """
-import base64, json, os, subprocess, sys, textwrap, time, urllib.parse, urllib.request
+import base64, json, os, shutil, subprocess, sys, textwrap, time, urllib.parse, urllib.request
 
 import modesty
 
@@ -150,7 +150,15 @@ def duration(path):
     return float(out.strip())
 
 
-DEFAULT_MUSIC = "https://cdn.creatomate.com/demo/music3.mp3"
+def own_music(out_name):
+    """One of Motive8's own beds (make_music.py), picked by video name so neighbouring videos differ.
+
+    Never use the Creatomate demo track again: it is "Calm Background For Video" (lvymusic), claimed by
+    HAAWK, and YouTube blocks the whole video worldwide (found 1 Jan 2027)."""
+    import glob, re
+    here = os.path.dirname(os.path.abspath(__file__))
+    beds = sorted(glob.glob(os.path.join(here, "music", "bed-*.mp3")))
+    return beds[int("".join(re.findall(r"\d+", out_name)) or 0) % len(beds)] if beds else ""
 
 
 def load_job(path):
@@ -399,11 +407,16 @@ def main(job_path):
 
     # 3) Audio: voice from frame one, music underneath.
     out = os.path.join("out", job["out_name"])
-    music = job.get("music_url", DEFAULT_MUSIC)
+    music = job.get("music_url") or ""
+    if not music or "creatomate.com" in music:  # Make still sends the old demo track
+        music = own_music(job["out_name"])
     have_music = False
     if music:
         try:
-            fetch(music, "work/music")
+            if os.path.exists(music):
+                shutil.copy(music, "work/music")
+            else:
+                fetch(music, "work/music")
             have_music = True
         except Exception as e:
             print("music skipped:", e)

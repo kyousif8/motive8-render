@@ -1,0 +1,44 @@
+name: remusic
+# Replaces the claimed music in finished renders with Motive8's own. Originals are kept in "renders-original".
+on:
+  workflow_dispatch:
+    inputs:
+      names:
+        description: "Render names separated by spaces, e.g. yt-48 yt-49"
+        required: true
+      replace:
+        description: "true = put the clean files in the renders release; false = only in renders-clean for checking"
+        required: false
+        default: "false"
+permissions:
+  contents: write
+concurrency: remusic
+jobs:
+  remusic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg python3-numpy python3-scipy
+      - name: Replace the music
+        env:
+          NAMES: ${{ github.event.inputs.names }}
+        run: /usr/bin/python3 remusic.py $NAMES
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLACE: ${{ github.event.inputs.replace }}
+        run: |
+          ls clean/*.mp4
+          if [ "$REPLACE" = "true" ]; then
+            gh release view renders-original >/dev/null 2>&1 || gh release create renders-original --title renders-original --notes "Copies from before the music change. Do not publish: claimed music."
+            have=$(gh release view renders-original --json assets -q '.assets[].name')
+            for f in clean/*.mp4; do n=$(basename "$f"); echo "$have" | grep -qx "$n" || gh release upload renders-original "work/$n"; done
+            gh release upload renders clean/*.mp4 --clobber
+          else
+            gh release view renders-clean >/dev/null 2>&1 || gh release create renders-clean --title renders-clean --notes "Music-replaced files for checking"
+            gh release upload renders-clean clean/*.mp4 --clobber
+          fi
